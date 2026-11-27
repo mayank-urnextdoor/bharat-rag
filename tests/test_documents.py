@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from bharat_rag.documents import Page, chunk_page, load_directory, load_file
+from bharat_rag.documents import Page, chunk_page, load_directory, load_file, strip_markdown
 
 
 def _page(text: str) -> Page:
@@ -74,3 +74,13 @@ def test_unsupported_file_type(tmp_path: Path):
     path.write_bytes(b"")
     with pytest.raises(ValueError):
         load_file(path)
+
+
+def test_strip_markdown_removes_syntax_but_keeps_lines():
+    text = "# Title\n> quoted note\n- **bold** item\nplain `code`"
+    assert strip_markdown(text) == "Title\nquoted note\nbold item\nplain code"
+
+
+def test_headings_stay_on_their_own_line_inside_a_chunk():
+    chunks = chunk_page(_page("Who is eligible\nA farmer family. Owns land."), max_chars=200)
+    assert chunks[0].text == "Who is eligible\nA farmer family. Owns land."

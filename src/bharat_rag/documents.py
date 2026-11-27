@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
+import re
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -13,6 +15,7 @@ from bharat_rag.text import detect_script, normalize_text, split_sentences, unwr
 log = logging.getLogger(__name__)
 
 SUPPORTED_SUFFIXES = (".pdf", ".txt", ".md")
+_SENTENCE_END = ("।", "॥", ".", "?", "!")
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,19 @@ class Chunk:
 
 # --- loading -----------------------------------------------------------------
 
+_MD_LINE_PREFIX_RE = re.compile(r"^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+)")
+_MD_EMPHASIS_RE = re.compile(r"(\*\*|__|`)")
+
+
+def strip_markdown(text: str) -> str:
+    """Remove the Markdown syntax that would otherwise end up in chunks and prompts.
+
+    Only line prefixes (headings, quotes, bullets) and bold/code markers are
+    removed; the line structure is kept so headings stay separate sentences.
+    """
+    lines = text.split("\n")
+    return "\n".join(_MD_EMPHASIS_RE.sub("", _MD_LINE_PREFIX_RE.sub("", ln)) for ln in lines)
+
 
 def _guess_title(text: str, fallback: str) -> str:
     for line in text.split("\n"):
@@ -65,6 +81,8 @@ def load_file(path: Path, *, source: str | None = None) -> list[Page]:
         return _load_pdf(path, source)
     if suffix in (".txt", ".md"):
         text = normalize_text(path.read_text(encoding="utf-8"))
+        if suffix == ".md":
+            text = normalize_text(strip_markdown(text))
         if not text:
             return []
         return [Page(source=source, page=1, text=text, title=_guess_title(text, path.stem))]
@@ -116,6 +134,14 @@ def load_directory(root: Path) -> list[Page]:
 # --- chunking ----------------------------------------------------------------
 
 
+def _join_sentences(sentences: list[str]) -> str:
+    """Join with spaces, but keep headings / list items (no end punctuation) on their own line."""
+    out = sentences[0]
+    for prev, sent in itertools.pairwise(sentences):
+        out += (" " if prev.endswith(_SENTENCE_END) else "\n") + sent
+    return out
+
+
 def chunk_page(page: Page, *, max_chars: int = 700, overlap_sentences: int = 1) -> list[Chunk]:
     """Greedy sentence packing into chunks of at most ``max_chars``.
 
@@ -150,7 +176,7 @@ def chunk_page(page: Page, *, max_chars: int = 700, overlap_sentences: int = 1) 
 
     chunks: list[Chunk] = []
     for i, group in enumerate(groups):
-        text = " ".join(group)
+        text = _join_sentences(group)
         script = detect_script(text)
         lang = {"devanagari": "hi", "latin": "en"}.get(script, "mixed")
         chunks.append(
