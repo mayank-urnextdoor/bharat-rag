@@ -7,11 +7,18 @@ import json
 import logging
 import sys
 import textwrap
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from bharat_rag import __version__
-from bharat_rag.index import DEFAULT_INDEX_DIR, Index, IndexNotFoundError, build_index
+from bharat_rag.documents import iter_files
+from bharat_rag.index import (
+    DEFAULT_INDEX_DIR,
+    INDEX_FILE,
+    Index,
+    IndexNotFoundError,
+    build_index,
+)
 from bharat_rag.llm import DEFAULT_MODEL, AnthropicProvider, LLMError, has_anthropic_credentials
 from bharat_rag.pipeline import Answer, RAGPipeline
 from bharat_rag.retrieval import DEFAULT_DENSE_MODEL
@@ -23,6 +30,23 @@ def _utf8_stdio() -> None:
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is not None:
             reconfigure(encoding="utf-8", errors="replace")
+
+
+def _int_at_least(minimum: int) -> Callable[[str], int]:
+    def parse(value: str) -> int:
+        try:
+            number = int(value)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"invalid integer: {value!r}") from None
+        if number < minimum:
+            raise argparse.ArgumentTypeError(f"must be >= {minimum}, got {number}")
+        return number
+
+    return parse
+
+
+_positive_int = _int_at_least(1)
+_non_negative_int = _int_at_least(0)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -42,11 +66,18 @@ def _build_parser() -> argparse.ArgumentParser:
             help=f"index location (default: {DEFAULT_INDEX_DIR})",
         )
 
-    p_ingest = sub.add_parser("ingest", help="load, chunk and index a folder of documents")
+    p_ingest = sub.add_parser(
+        "ingest",
+        help="load, chunk and index a folder of documents (replaces any existing index)",
+    )
     p_ingest.add_argument("docs", type=Path, help="folder (or single file) of PDF/TXT/MD")
     add_index_dir(p_ingest)
-    p_ingest.add_argument("--chunk-chars", type=int, default=700)
-    p_ingest.add_argument("--overlap", type=int, default=1, help="sentences of overlap")
+    p_ingest.add_argument(
+        "--chunk-chars", type=_positive_int, default=700, help="max characters per chunk"
+    )
+    p_ingest.add_argument(
+        "--overlap", type=_non_negative_int, default=1, help="sentences of overlap"
+    )
     p_ingest.add_argument(
         "--dense", action="store_true", help="also compute embeddings (needs bharat-rag[dense])"
     )
@@ -55,7 +86,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ask = sub.add_parser("ask", help="ask a question")
     p_ask.add_argument("question")
     add_index_dir(p_ask)
-    p_ask.add_argument("-k", "--top-k", type=int, default=5)
+    p_ask.add_argument("-k", "--top-k", type=_positive_int, default=5)
     p_ask.add_argument(
         "--retrieve-only", action="store_true", help="print top chunks, do not call an LLM"
     )
@@ -94,16 +125,21 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
     if not args.docs.exists():
         print(f"error: {args.docs} does not exist", file=sys.stderr)
         return 2
-    index = build_index(
-        args.docs,
-        max_chars=args.chunk_chars,
-        overlap_sentences=args.overlap,
-        dense=args.dense,
-        dense_model=args.dense_model,
-    )
+    try:
+        index = build_index(
+            args.docs,
+            max_chars=args.chunk_chars,
+            overlap_sentences=args.overlap,
+            dense=args.dense,
+            dense_model=args.dense_model,
+        )
+    except RuntimeError as exc:  # e.g. --dense without the optional extra
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     if not index.chunks:
         print(f"error: no text extracted from {args.docs}", file=sys.stderr)
         return 1
+    replaced = (args.index_dir / INDEX_FILE).exists()
     index.save(args.index_dir)
     m = index.meta
     dense = f", dense={m['dense_model']}" if m["dense_model"] else ""
@@ -111,10 +147,22 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
         f"Indexed {m['num_sources']} files, {m['num_pages']} pages, "
         f"{m['num_chunks']} chunks -> {args.index_dir}{dense}"
     )
+    skipped = sum(1 for _ in iter_files(args.docs)) - m["num_sources"]
+    if skipped:
+        print(f"note: skipped {skipped} file(s): empty, unreadable or no text (see warnings).")
+    if replaced:
+        print(
+            "note: replaced the previous index in this directory. `ingest` always rebuilds "
+            "from scratch; to index more documents, put them all in one folder or use "
+            "--index-dir."
+        )
     return 0
 
 
 def _cmd_ask(args: argparse.Namespace) -> int:
+    if not args.question.strip():
+        print("error: the question is empty", file=sys.stderr)
+        return 2
     index = Index.load(args.index_dir)
     retrieve_only = args.retrieve_only
     if not retrieve_only and not has_anthropic_credentials():
@@ -152,9 +200,17 @@ def _cmd_ask(args: argparse.Namespace) -> int:
 def _cmd_eval(args: argparse.Namespace) -> int:
     from bharat_rag.evaluate import evaluate, load_cases
 
+    if not args.qa_file.is_file():
+        print(f"error: eval file {args.qa_file} does not exist", file=sys.stderr)
+        return 2
+    try:
+        cases = load_cases(args.qa_file)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     index = Index.load(args.index_dir)
     retriever = index.retriever(use_dense=not args.no_dense)
-    report = evaluate(retriever, load_cases(args.qa_file))
+    report = evaluate(retriever, cases)
     if args.json:
         print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
         return 0
@@ -172,7 +228,11 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     try:
         import uvicorn
     except ImportError:
-        print("error: install the API extra: pip install 'bharat-rag[api]'", file=sys.stderr)
+        print(
+            'error: the API extra is not installed: run pip install -e ".[api]" '
+            "in the bharat-rag checkout",
+            file=sys.stderr,
+        )
         return 1
     from bharat_rag.api import create_app
 

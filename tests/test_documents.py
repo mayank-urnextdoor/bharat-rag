@@ -84,3 +84,22 @@ def test_strip_markdown_removes_syntax_but_keeps_lines():
 def test_headings_stay_on_their_own_line_inside_a_chunk():
     chunks = chunk_page(_page("Who is eligible\nA farmer family. Owns land."), max_chars=200)
     assert chunks[0].text == "Who is eligible\nA farmer family. Owns land."
+
+
+def test_load_txt_utf16_and_utf8_bom(tmp_path: Path):
+    (tmp_path / "notepad_unicode.txt").write_bytes("राशन कार्ड शुल्क".encode("utf-16"))
+    (tmp_path / "bom.txt").write_bytes("﻿Ration card fee".encode())
+    assert load_file(tmp_path / "notepad_unicode.txt")[0].text == "राशन कार्ड शुल्क"
+    assert load_file(tmp_path / "bom.txt")[0].text == "Ration card fee"
+
+
+def test_load_txt_legacy_encoding_has_clear_error(tmp_path: Path):
+    path = tmp_path / "cp1252.txt"
+    path.write_bytes("café".encode("cp1252"))
+    with pytest.raises(ValueError, match="re-save the file as UTF-8"):
+        load_file(path)
+
+
+def test_empty_text_file_yields_no_pages(tmp_path: Path):
+    (tmp_path / "empty.md").write_text("", encoding="utf-8")
+    assert load_file(tmp_path / "empty.md") == []

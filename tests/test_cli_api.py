@@ -182,3 +182,80 @@ def test_api_ask_with_mocked_llm(index_dir: Path):
     assert body["answer"].startswith("No fee")
     assert body["citations"] == ["[synthetic_ration_card_faq_en.md:1]"]
     assert body["found"] is True
+
+
+def test_cli_ingest_reports_skipped_files_and_replaced_index(tmp_path: Path, capsys):
+    docs = tmp_path / "my docs"
+    docs.mkdir()
+    (docs / "notice.txt").write_text("Students can apply for a bus pass.", encoding="utf-8")
+    (docs / "empty.txt").write_text("", encoding="utf-8")
+    (docs / "broken.pdf").write_bytes(b"not a pdf")
+    out_dir = tmp_path / "idx"
+    assert main(["ingest", str(docs), "--index-dir", str(out_dir)]) == 0
+    out = capsys.readouterr().out
+    assert "Indexed 1 files" in out
+    assert "skipped 2 file(s)" in out
+    assert "replaced" not in out
+
+    assert main(["ingest", str(docs), "--index-dir", str(out_dir)]) == 0
+    assert "replaced the previous index" in capsys.readouterr().out
+
+    # A one-file index must still answer an obvious query.
+    assert main(["ask", "bus pass", "--index-dir", str(out_dir), "--retrieve-only"]) == 0
+    assert "[notice.txt:1]" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["ingest", "docs", "--chunk-chars", "0"],
+        ["ingest", "docs", "--overlap", "-1"],
+        ["ask", "x", "-k", "0"],
+        ["ask", "x", "-k", "abc"],
+    ],
+)
+def test_cli_rejects_invalid_numbers(argv, capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "must be >= " in err or "invalid integer" in err
+
+
+def test_cli_ask_empty_question(index_dir: Path, capsys):
+    assert main(["ask", "   ", "--index-dir", str(index_dir)]) == 2
+    assert "question is empty" in capsys.readouterr().err
+
+
+def test_cli_eval_missing_or_bad_file(index_dir: Path, tmp_path: Path, capsys):
+    assert main(["eval", str(tmp_path / "nope.jsonl"), "--index-dir", str(index_dir)]) == 2
+    assert "does not exist" in capsys.readouterr().err
+    bad = tmp_path / "bad.jsonl"
+    bad.write_text("{not json}\n", encoding="utf-8")
+    assert main(["eval", str(bad), "--index-dir", str(index_dir)]) == 2
+    assert "invalid eval case" in capsys.readouterr().err
+
+
+def test_api_rejects_blank_question(index_dir: Path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from bharat_rag.api import create_app
+
+    client = TestClient(create_app(index_dir, llm_factory=lambda: None))
+    r = client.post("/ask", json={"question": "   ", "retrieve_only": True})
+    assert r.status_code == 422
+
+
+def test_cli_ingest_dense_without_extra_is_a_clean_error(tmp_path: Path, monkeypatch, capsys):
+    import bharat_rag.index as index_mod
+
+    def missing(_name: str):
+        raise RuntimeError("Dense retrieval needs the optional extra")
+
+    monkeypatch.setattr(index_mod, "SentenceTransformerEncoder", missing)
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.txt").write_text("Students can apply for a bus pass.", encoding="utf-8")
+    assert main(["ingest", str(docs), "--index-dir", str(tmp_path / "i"), "--dense"]) == 1
+    assert "optional extra" in capsys.readouterr().err

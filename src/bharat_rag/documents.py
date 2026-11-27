@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import itertools
 import logging
 import re
@@ -73,6 +74,24 @@ def _guess_title(text: str, fallback: str) -> str:
     return fallback
 
 
+def read_text_file(path: Path) -> str:
+    """Read a TXT/MD file as UTF-8 (with or without BOM) or BOM-marked UTF-16.
+
+    Windows Notepad's "Unicode" encoding is UTF-16 with a BOM. Anything else
+    that is not valid UTF-8 (e.g. a legacy code page) is rejected with a clear
+    message instead of being decoded into garbage.
+    """
+    data = path.read_bytes()
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError(
+            f"not valid UTF-8 text (byte {exc.start}); re-save the file as UTF-8"
+        ) from exc
+
+
 def load_file(path: Path, *, source: str | None = None) -> list[Page]:
     """Load a single file into pages. ``source`` defaults to the file name."""
     source = source or path.name
@@ -80,10 +99,11 @@ def load_file(path: Path, *, source: str | None = None) -> list[Page]:
     if suffix == ".pdf":
         return _load_pdf(path, source)
     if suffix in (".txt", ".md"):
-        text = normalize_text(path.read_text(encoding="utf-8"))
+        text = normalize_text(read_text_file(path))
         if suffix == ".md":
             text = normalize_text(strip_markdown(text))
         if not text:
+            log.warning("%s is empty, skipping", source)
             return []
         return [Page(source=source, page=1, text=text, title=_guess_title(text, path.stem))]
     raise ValueError(f"Unsupported file type: {path.suffix} (supported: {SUPPORTED_SUFFIXES})")

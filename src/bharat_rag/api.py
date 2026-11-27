@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from bharat_rag.index import DEFAULT_INDEX_DIR, Index
 from bharat_rag.llm import AnthropicProvider, LLMError, LLMProvider, has_anthropic_credentials
@@ -21,6 +21,13 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     k: int = Field(default=5, ge=1, le=20)
     retrieve_only: bool = False
+
+    @field_validator("question")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("question must not be blank")
+        return value
 
 
 def _default_llm_factory() -> LLMProvider | None:
