@@ -114,3 +114,31 @@ def split_sentences(text: str) -> list[str]:
                 piece = piece.replace(f"\x00{i}\x00", abbr)
             sentences.append(piece)
     return sentences
+
+
+_TERMINAL = tuple("।॥.?!:;")
+
+
+def unwrap_lines(text: str, *, min_wrapped_len: int = 40) -> str:
+    """Re-join lines that a PDF hard-wrapped in the middle of a sentence.
+
+    A line is joined with the next one when it does not end in terminal
+    punctuation and either the next line starts with a lower-case Latin letter,
+    or both lines are Devanagari and the current line is long enough to look
+    wrapped (Devanagari has no letter case to go by). Headings and list items
+    are short or end in punctuation, so they stay on their own line.
+    """
+    lines = text.split("\n")
+    out: list[str] = []
+    for line in lines:
+        if out and line and out[-1] and not out[-1].endswith(_TERMINAL):
+            prev = out[-1]
+            if line[0].islower() or (
+                is_devanagari_char(line[0])
+                and is_devanagari_char(prev[-1])
+                and len(prev) >= min_wrapped_len
+            ):
+                out[-1] = f"{prev} {line}"
+                continue
+        out.append(line)
+    return "\n".join(out)

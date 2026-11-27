@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from bharat_rag.text import detect_script, normalize_text, split_sentences
+from bharat_rag.text import detect_script, normalize_text, split_sentences, unwrap_lines
 
 log = logging.getLogger(__name__)
 
@@ -81,7 +81,7 @@ def _load_pdf(path: Path, source: str) -> list[Page]:
     if meta is not None and meta.title:
         title = str(meta.title)
     for i, pdf_page in enumerate(reader.pages, start=1):
-        text = normalize_text(pdf_page.extract_text() or "")
+        text = unwrap_lines(normalize_text(pdf_page.extract_text() or ""))
         if not text:
             log.warning("%s page %d has no extractable text (scanned?)", source, i)
             continue
