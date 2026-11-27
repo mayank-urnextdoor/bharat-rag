@@ -1,0 +1,30 @@
+{"id": "q01", "lang": "en", "question": "How much money does a farmer family get per year under PM-KISAN?", "expected_sources": ["pm_kisan_en.md", "pm_kisan_hi.md"]}
+{"id": "q02", "lang": "en", "question": "Who is excluded from PM-KISAN?", "expected_sources": ["pm_kisan_en.md", "pm_kisan_hi.md"]}
+{"id": "q03", "lang": "en", "question": "Is e-KYC required to keep getting PM-KISAN instalments?", "expected_sources": ["pm_kisan_en.md", "pm_kisan_hi.md"]}
+{"id": "q04", "lang": "en", "question": "What is the health cover amount under Ayushman Bharat PM-JAY?", "expected_sources": ["ayushman_bharat_pmjay_hi.md"]}
+{"id": "q05", "lang": "en", "question": "What is the last date to apply for the merit scholarship?", "expected_sources": ["synthetic_scholarship_circular_hi.txt"]}
+{"id": "q06", "lang": "en", "question": "Is there a fee for a new digital ration card?", "expected_sources": ["synthetic_ration_card_faq_en.md"]}
+{"id": "q07", "lang": "en", "question": "How long does ration card verification take?", "expected_sources": ["synthetic_ration_card_faq_en.md"]}
+{"id": "q08", "lang": "en", "question": "How many kg of grain per person does a priority household get?", "expected_sources": ["synthetic_ration_card_faq_en.md"]}
+{"id": "q09", "lang": "en", "question": "What share of the Village Water Committee members must be women?", "expected_sources": ["synthetic_gram_jal_circular_en.pdf"]}
+{"id": "q10", "lang": "en", "question": "What is the monthly user charge for a household tap connection?", "expected_sources": ["synthetic_gram_jal_circular_en.pdf"]}
+{"id": "q11", "lang": "en", "question": "By when must all tap connections be completed under the Gram Jal Suraksha Yojana?", "expected_sources": ["synthetic_gram_jal_circular_en.pdf"]}
+{"id": "q12", "lang": "en", "question": "What is the interest rate on the loan for women entrepreneurs?", "expected_sources": ["synthetic_mahila_udyam_faq_hi.md"]}
+{"id": "q13", "lang": "hi", "question": "पीएम-किसान में एक किस्त कितने रुपये की होती है?", "expected_sources": ["pm_kisan_en.md", "pm_kisan_hi.md"]}
+{"id": "q14", "lang": "hi", "question": "पीएम किसान योजना के लिए कौन पात्र नहीं है?", "expected_sources": ["pm_kisan_en.md", "pm_kisan_hi.md"]}
+{"id": "q15", "lang": "hi", "question": "आयुष्मान भारत योजना में कितने लाख तक का इलाज मिलता है?", "expected_sources": ["ayushman_bharat_pmjay_hi.md"]}
+{"id": "q16", "lang": "hi", "question": "क्या आयुष्मान भारत में पहले से मौजूद बीमारियाँ कवर होती हैं?", "expected_sources": ["ayushman_bharat_pmjay_hi.md"]}
+{"id": "q17", "lang": "hi", "question": "मेधावी छात्रवृत्ति के लिए कक्षा 10 में कितने अंक चाहिए?", "expected_sources": ["synthetic_scholarship_circular_hi.txt"]}
+{"id": "q18", "lang": "hi", "question": "छात्रवृत्ति के आवेदन के लिए कौन से दस्तावेज़ लगते हैं?", "expected_sources": ["synthetic_scholarship_circular_hi.txt"]}
+{"id": "q19", "lang": "hi", "question": "महिला उद्यम सहायता योजना में कितना ऋण मिलता है?", "expected_sources": ["synthetic_mahila_udyam_faq_hi.md"]}
+{"id": "q20", "lang": "hi", "question": "ऋण मिलने से पहले कितने दिन का प्रशिक्षण ज़रूरी है?", "expected_sources": ["synthetic_mahila_udyam_faq_hi.md"]}
+{"id": "q21", "lang": "hi", "question": "नए राशन कार्ड के लिए कितना शुल्क देना होता है?", "expected_sources": ["synthetic_ration_card_faq_en.md"]}
+{"id": "q22", "lang": "hi", "question": "गाँव की जल समिति में कितने सदस्य होंगे?", "expected_sources": ["synthetic_gram_jal_circular_en.pdf"]}
+{"id": "q23", "lang": "hinglish", "question": "PM Kisan ke liye kaun eligible hai?", "expected_sources": ["pm_kisan_en.md", "pm_kisan_hi.md"]}
+{"id": "q24", "lang": "hinglish", "question": "PM Kisan ki kist kitne rupaye ki hoti hai?", "expected_sources": ["pm_kisan_en.md", "pm_kisan_hi.md"]}
+{"id": "q25", "lang": "hinglish", "question": "Ayushman card kaise banwaye?", "expected_sources": ["ayushman_bharat_pmjay_hi.md"]}
+{"id": "q26", "lang": "hinglish", "question": "Scholarship ke liye aavedan ki antim tithi kya hai?", "expected_sources": ["synthetic_scholarship_circular_hi.txt"]}
+{"id": "q27", "lang": "hinglish", "question": "Mahila udyam yojana mein loan par byaj kitna hai?", "expected_sources": ["synthetic_mahila_udyam_faq_hi.md"]}
+{"id": "q28", "lang": "hinglish", "question": "Ration card banwane mein kitne din lagte hain?", "expected_sources": ["synthetic_ration_card_faq_en.md"]}
+{"id": "q29", "lang": "hinglish", "question": "Gaon ki pani samiti mein kitni mahilayein honi chahiye?", "expected_sources": ["synthetic_gram_jal_circular_en.pdf"]}
+{"id": "q30", "lang": "hinglish", "question": "Kisan parivar ka matlab kya hai?", "expected_sources": ["pm_kisan_en.md", "pm_kisan_hi.md"]}
