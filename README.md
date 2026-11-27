@@ -97,10 +97,31 @@ bharat-rag ingest examples/docs                 # builds ./.bharat_rag/
 bharat-rag ask "PM Kisan ke liye kaun eligible hai?" --retrieve-only
 
 export ANTHROPIC_API_KEY=sk-ant-...             # enables generated answers
+                                                # (PowerShell: $env:ANTHROPIC_API_KEY = "sk-ant-...")
 bharat-rag ask "पीएम-किसान में एक किस्त कितने रुपये की होती है?"
 ```
 
 Without an API key, `ask` falls back to `--retrieve-only` and prints the top chunks.
+
+The package is not on PyPI; install it from a clone as above.
+
+### Indexing your own documents
+
+```bash
+bharat-rag ingest ./my_docs                    # folder (searched recursively) or a single file
+```
+
+- Supported: `.pdf` (text layer only), `.txt` and `.md`. Text files must be UTF-8
+  (with or without BOM) or UTF-16 with a BOM (Notepad's "Unicode"); other
+  encodings are skipped with a "re-save the file as UTF-8" error. Other file types
+  in the folder are ignored.
+- Empty files, unreadable files and scanned PDF pages without a text layer are
+  skipped with a warning, and the summary line says how many files were skipped.
+- **`ingest` rebuilds the index from scratch and replaces whatever was in
+  `--index-dir`** (default `./.bharat_rag/`); it does not append. To search your
+  documents together with the samples, put them all in one folder, or keep
+  separate indexes with `--index-dir`. Citations use the file path relative to the
+  ingested folder, e.g. `[circulars/notice.pdf:2]`.
 
 Other options:
 
@@ -116,9 +137,23 @@ curl -s -X POST localhost:8000/ask -H "Content-Type: application/json" \
   -d '{"question": "Ration card banwane mein kitne din lagte hain?", "k": 3}'
 ```
 
-`/ask` accepts `{"question", "k", "retrieve_only"}` and returns the answer, the
-detected language, validated citations and the retrieved chunks. Without an LLM
-configured it returns `503` unless `retrieve_only` is `true`.
+`/ask` accepts `{"question", "k", "retrieve_only"}` (`question` up to 2000
+characters, `k` from 1 to 20) and returns the answer, the detected language,
+validated citations and the retrieved chunks. Without an LLM configured it returns
+`503` unless `retrieve_only` is `true`. Interactive API docs are at
+`http://localhost:8000/docs`.
+
+On Windows PowerShell 5.1, `curl` is an alias for `Invoke-WebRequest` and the quoting
+above breaks. Use `Invoke-RestMethod`, and send the body as UTF-8 bytes, or Hindi
+text arrives as `???`:
+
+```powershell
+$body = @{ question = "राशन कार्ड का शुल्क कितना है?"; k = 3; retrieve_only = $true } | ConvertTo-Json
+Invoke-RestMethod http://localhost:8000/ask -Method Post -ContentType "application/json; charset=utf-8" `
+  -Body ([Text.Encoding]::UTF8.GetBytes($body))
+```
+
+With `curl` on any OS, Devanagari is safest in a UTF-8 file: `curl ... --data-binary @question.json`.
 
 ## Example output
 
@@ -174,12 +209,18 @@ $ curl -s -X POST localhost:8765/ask -H "Content-Type: application/json" \
     "question": "Gaon ki pani samiti mein kitni mahilayein honi chahiye?",
     "language": "hinglish",
     "answer": null,
+    "found": true,
+    "citations": [],
+    "unknown_citations": [],
     "chunks": [
         {
+            "id": "synthetic_gram_jal_circular_en.pdf#p1#c0",
             "source": "synthetic_gram_jal_circular_en.pdf",
             "page": 1,
-            "citation": "[synthetic_gram_jal_circular_en.pdf:1]",
             "text": "... Each gram panchayat shall form a Village Water Committee of 10 members. At least 50 percent of the members shall be women.",
+            "title": "Gram Jal Suraksha Yojana - sample circular (fictional)",
+            "lang": "en",
+            "citation": "[synthetic_gram_jal_circular_en.pdf:1]",
             ...
 ```
 
@@ -201,9 +242,9 @@ Results from my run (BM25 only, no embeddings, default settings):
 
 | subset | n | hit@1 | hit@3 | hit@5 | MRR |
 |---|---|---|---|---|---|
-| all | 30 | 0.83 | 0.97 | 0.97 | 0.88 |
+| all | 30 | 0.87 | 0.97 | 0.97 | 0.90 |
 | en | 12 | 0.83 | 0.92 | 0.92 | 0.86 |
-| hi | 10 | 0.90 | 1.00 | 1.00 | 0.95 |
+| hi | 10 | 1.00 | 1.00 | 1.00 | 1.00 |
 | hinglish | 8 | 0.75 | 1.00 | 1.00 | 0.83 |
 
 Same eval with the optional dense extra (`--dense`,
@@ -216,8 +257,10 @@ Same eval with the optional dense extra (`--dense`,
 | hi | 10 | 1.00 | 1.00 | 1.00 | 1.00 |
 | hinglish | 8 | 0.62 | 0.88 | 0.88 | 0.73 |
 
-On this tiny set, adding embeddings is a wash overall: it rescues the English
-question about a Hindi-only FAQ (q12) and lifts Hindi, but it **hurts Hinglish**
+(Re-run after the BM25 IDF fix below; the dense numbers did not change.) On this
+tiny set, adding embeddings does not help overall: hit@5 is the same and hit@1 /
+MRR are slightly lower than BM25 alone. It rescues the English
+question about a Hindi-only FAQ (q12), but it **hurts Hinglish**
 (q27 drops out of the top 5), because this small encoder handles romanised Hindi
 poorly and RRF lets it out-vote the glossary-expanded BM25 ranking. With only 30
 questions these differences are one or two queries each; don't read much into them.
@@ -228,8 +271,11 @@ How to read these numbers honestly:
   the glossary.** It catches regressions; it is not a benchmark. The commit history
   shows how the numbers moved: adding Devanagari-to-English glossary expansion took
   overall hit@5 from 0.90 to 0.97 (it fixed exactly the Hindi-question /
-  English-document failures it was written for), and a later sentence-splitting fix
-  moved one question from rank 1 to rank 2.
+  English-document failures it was written for), a later sentence-splitting fix
+  moved one question from rank 1 to rank 2, and switching BM25 to the always-positive
+  Lucene IDF (a bug fix: with the classic IDF, a term found in half or more of the
+  chunks scored zero, so a one-file index matched nothing) moved q18 from rank 2 to
+  rank 1 (hit@1 0.83 to 0.87, MRR 0.88 to 0.90).
 - It measures **document-level** retrieval. A hit does not guarantee the answering
   chunk is in the top k.
 - The one remaining miss at k=5 (q12, an English question about a Hindi-only FAQ
