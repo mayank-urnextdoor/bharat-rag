@@ -68,37 +68,10 @@ GLOSSARY: dict[str, tuple[str, ...]] = {
 # A query needs this many romanised-Hindi function words to count as Hinglish.
 _HINGLISH_MIN_MARKERS = 1
 _HINGLISH_STRONG_MARKERS = frozenset(
-    {
-        "hai",
-        "hain",
-        "kya",
-        "kaun",
-        "kon",
-        "kaise",
-        "kitna",
-        "kitne",
-        "kitni",
-        "milta",
-        "milti",
-        "milega",
-        "milegi",
-        "chahiye",
-        "liye",
-        "mein",
-        "kab",
-        "kahan",
-        "kise",
-        "kisko",
-        "kare",
-        "karna",
-        "karein",
-        "hota",
-        "hoti",
-        "kis",
-        "ke",
-        "ka",
-        "ki",
-    }
+    """
+    hai hain kya kaun kon kaise kitna kitne kitni milta milti milega milegi chahiye
+    liye mein kab kahan kise kisko kare karna karein hota hoti kis ke ka ki
+    """.split()
 )
 
 
@@ -137,9 +110,37 @@ def _looks_hinglish(words: list[str]) -> bool:
     return hinglish_hits / len(words) >= 0.3
 
 
-def expand_query(text: str) -> list[str]:
-    """Return extra BM25 tokens for romanised Hindi words found in the glossary."""
+def _build_devanagari_glossary() -> dict[str, tuple[str, ...]]:
+    """Reverse direction: normalised Devanagari token -> English glossary terms."""
+    reverse: dict[str, list[str]] = {}
+    for expansions in _GLOSSARY.values():
+        english = [t for t in expansions if t.isascii()]
+        for term in expansions:
+            if term.isascii():
+                continue
+            for tok in tokenize(term):
+                reverse.setdefault(tok, [])
+                reverse[tok].extend(e for e in english if e not in reverse[tok])
+    return {k: tuple(v) for k, v in reverse.items() if v}
+
+
+DEVANAGARI_GLOSSARY = _build_devanagari_glossary()
+
+
+def expand_query(text: str, language: Language | None = None) -> list[str]:
+    """Return extra BM25 tokens from the bilingual glossary.
+
+    * Latin-script words (Hinglish or English) found in the glossary expand to
+      their Devanagari and English equivalents.
+    * Devanagari words found in the glossary expand to English equivalents, so
+      a Hindi question can still match an English-only document.
+    """
+    language = language or detect_language(text)
     extra: list[str] = []
+    if language == "hi":
+        for tok in tokenize(text):
+            for term in DEVANAGARI_GLOSSARY.get(tok, ()):
+                extra.extend(tokenize(term))
     for word in raw_tokens(text):
         for term in GLOSSARY.get(word, ()):
             extra.extend(tokenize(term))
@@ -149,8 +150,7 @@ def expand_query(text: str) -> list[str]:
 def analyze_query(text: str) -> QueryInfo:
     language = detect_language(text)
     tokens = tokenize(text)
-    expansions = expand_query(text) if language in ("hinglish", "en") else []
-    expansions = [t for t in expansions if t not in tokens]
+    expansions = [t for t in expand_query(text, language) if t not in tokens]
     return QueryInfo(
         text=text,
         language=language,
