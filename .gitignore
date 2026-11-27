@@ -19,7 +19,7 @@ venv/
 htmlcov/
 
 # Local indexes built by `bharat-rag ingest`
-.bharat_rag/
+.bharat_rag*/
 *.npz
 
 # OS / editors
