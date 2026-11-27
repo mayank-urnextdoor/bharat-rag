@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
@@ -31,12 +32,29 @@ def chunk_search_text(chunk: Chunk) -> str:
 # --- BM25 ----------------------------------------------------------------------
 
 
+class _PositiveIdfBM25(BM25Okapi):  # type: ignore[misc]
+    """BM25Okapi with the Lucene IDF, ``log(1 + (N - n + 0.5) / (n + 0.5))``.
+
+    rank_bm25's classic IDF is zero or negative for a term that occurs in half or
+    more of the chunks, and its epsilon floor is itself <= 0 when most terms are
+    common. In a small index (one short file, a handful of chunks) that made
+    every score <= 0, so an obvious query matched nothing. The Lucene form is
+    always positive and keeps the same ordering for rare terms.
+    """
+
+    def _calc_idf(self, nd: dict[str, int]) -> None:
+        n_docs = self.corpus_size
+        for word, freq in nd.items():
+            self.idf[word] = math.log(1.0 + (n_docs - freq + 0.5) / (freq + 0.5))
+        self.average_idf = sum(self.idf.values()) / len(self.idf) if self.idf else 0.0
+
+
 class BM25Retriever:
     def __init__(self, chunks: Sequence[Chunk], *, k1: float = 1.5, b: float = 0.75) -> None:
         self.chunks = list(chunks)
         corpus = [tokenize(chunk_search_text(c)) for c in self.chunks]
         # rank_bm25 divides by the average document length; guard empty input.
-        self._bm25 = BM25Okapi(corpus if any(corpus) else [["_empty_"]], k1=k1, b=b)
+        self._bm25 = _PositiveIdfBM25(corpus if any(corpus) else [["_empty_"]], k1=k1, b=b)
 
     def search(self, query_tokens: Sequence[str], k: int = 10) -> list[tuple[int, float]]:
         """Return (chunk_index, score) for chunks with a positive score, best first."""
@@ -68,7 +86,8 @@ class SentenceTransformerEncoder:
             from sentence_transformers import SentenceTransformer
         except ImportError as exc:  # pragma: no cover - depends on optional extra
             raise RuntimeError(
-                "Dense retrieval needs the optional extra: pip install 'bharat-rag[dense]'"
+                "Dense retrieval needs the optional extra: run "
+                'pip install -e ".[dense]" in the bharat-rag checkout.'
             ) from exc
         self.model_name = model_name
         self._model: Any = SentenceTransformer(model_name)

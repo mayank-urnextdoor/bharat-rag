@@ -100,3 +100,29 @@ def test_hybrid_bm25_only_hinglish_query_finds_hindi_and_english(small_chunks):
     assert all(r.dense_rank is None for r in results)
     assert retriever.last_query is not None
     assert retriever.last_query.language == "hinglish"
+
+
+def test_bm25_matches_in_a_one_chunk_index():
+    # Regression: rank_bm25's classic IDF is <= 0 for terms in half or more of the
+    # chunks, so a single-file index answered every query with "No matching chunks".
+    from bharat_rag.documents import Chunk
+
+    only = Chunk(
+        id="bus#p1#c0", source="bus.txt", page=1, text="Students can apply for a bus pass."
+    )
+    bm25 = BM25Retriever([only])
+    assert [i for i, _ in bm25.search(tokenize("bus pass"))] == [0]
+    assert bm25.search(tokenize("quantum chromodynamics")) == []
+
+
+def test_bm25_term_in_half_of_the_chunks_still_scores():
+    # With two chunks, a term in one of them has classic IDF log(1.5 / 1.5) == 0.
+    from bharat_rag.documents import Chunk
+
+    chunks = [
+        Chunk(id="a#p1#c0", source="a.txt", page=1, text="Apply for a bus pass at school."),
+        Chunk(id="b#p1#c0", source="b.txt", page=1, text="The water tax is paid monthly."),
+    ]
+    hits = BM25Retriever(chunks).search(tokenize("water tax"))
+    assert [i for i, _ in hits] == [1]
+    assert hits[0][1] > 0
