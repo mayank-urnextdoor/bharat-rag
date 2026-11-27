@@ -90,6 +90,7 @@ _ABBREVIATIONS = (
     "vs.",
 )
 _SENT_END_RE = re.compile(r"(?<=[।॥?!])\s*|(?<=\.)\s+")
+_NUMBERED_ITEM_RE = re.compile(r"^(\d{1,3})\.\s+")
 
 
 def split_sentences(text: str) -> list[str]:
@@ -103,7 +104,8 @@ def split_sentences(text: str) -> list[str]:
         line = line.strip()
         if not line:
             continue
-        protected = line
+        # "1. Objective" is a numbered heading, not a one-word sentence.
+        protected = _NUMBERED_ITEM_RE.sub("\\1\x01 ", line)
         for i, abbr in enumerate(_ABBREVIATIONS):
             protected = protected.replace(abbr, f"\x00{i}\x00")
         for piece in _SENT_END_RE.split(protected):
@@ -112,7 +114,7 @@ def split_sentences(text: str) -> list[str]:
                 continue
             for i, abbr in enumerate(_ABBREVIATIONS):
                 piece = piece.replace(f"\x00{i}\x00", abbr)
-            sentences.append(piece)
+            sentences.append(piece.replace("\x01", "."))
     return sentences
 
 

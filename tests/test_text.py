@@ -38,6 +38,14 @@ def test_split_sentences_keeps_decimals_urls_and_abbreviations():
     ]
 
 
+def test_split_sentences_keeps_numbered_headings_together():
+    assert split_sentences("1. Objective\n12. Funding. More text.") == [
+        "1. Objective",
+        "12. Funding.",
+        "More text.",
+    ]
+
+
 def test_split_sentences_treats_newlines_as_boundaries():
     assert split_sentences("## Heading\nBody text") == ["## Heading", "Body text"]
 
