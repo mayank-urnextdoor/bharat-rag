@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from bharat_rag.index import DEFAULT_INDEX_DIR, Index
@@ -30,6 +31,16 @@ class AskRequest(BaseModel):
         return value
 
 
+class UTF8JSONResponse(JSONResponse):
+    """JSON with an explicit charset.
+
+    Without ``charset=utf-8`` some clients (Windows PowerShell 5.1's
+    ``Invoke-RestMethod``) decode the body as Latin-1 and garble Devanagari.
+    """
+
+    media_type = "application/json; charset=utf-8"
+
+
 def _default_llm_factory() -> LLMProvider | None:
     return AnthropicProvider() if has_anthropic_credentials() else None
 
@@ -41,7 +52,7 @@ def create_app(
 ) -> FastAPI:
     index = Index.load(index_dir)
     pipeline = RAGPipeline(index.retriever(), llm_factory())
-    app = FastAPI(title="bharat-rag", version="0.1.0")
+    app = FastAPI(title="bharat-rag", version="0.1.0", default_response_class=UTF8JSONResponse)
 
     @app.get("/health")
     def health() -> dict[str, Any]:

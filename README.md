@@ -1,7 +1,7 @@
 # bharat-rag
 
 [![CI](https://github.com/mayank-urnextdoor/bharat-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/mayank-urnextdoor/bharat-rag/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 **Ask questions about Indian public documents in Hindi, English or Hinglish, and get answers with citations.**
@@ -16,10 +16,21 @@ only in Hindi, or only in English, while people ask about them in whichever
 language (and script) they are comfortable with. Most RAG starters assume English
 text and whitespace tokenization; this project takes Devanagari seriously.
 
+> [!IMPORTANT]
 > **Not affiliated with the Government of India.** The sample documents in
 > `examples/docs/` are for testing only: two are simplified, unofficial summaries
 > of real schemes (with links to the official portals), the rest are fictional.
 > Do not rely on this tool, or on its sample data, for official information.
+
+**Status:** alpha (0.1.0). There is no tagged release and no PyPI package yet;
+install from a clone or from GitHub (see [Quickstart](#quickstart)). Retrieval
+works fully offline; generated answers need an Anthropic API key.
+
+**Contents:** [Features](#features) · [Quickstart](#quickstart) ·
+[CLI reference](#cli-reference) · [HTTP API](#http-api) ·
+[Example output](#example-output) · [Architecture](#architecture) ·
+[Evaluation](#evaluation) · [Design notes](#design-notes) ·
+[Limitations](#limitations) · [Roadmap](#roadmap) · [Development](#development)
 
 ## Features
 
@@ -42,47 +53,6 @@ text and whitespace tokenization; this project takes Devanagari seriously.
 - **CLI** (`ingest`, `ask`, `eval`, `serve`) and a minimal **FastAPI** `/ask` endpoint.
 - **Eval harness** measuring retrieval hit@k and MRR per language.
 
-## Architecture
-
-```mermaid
-flowchart LR
-    subgraph Ingest["bharat-rag ingest"]
-        D[PDF / TXT / MD] --> L[Load + NFC normalise<br/>PDF line unwrap]
-        L --> S[Sentence split<br/>। ॥ ? ! .]
-        S --> C[Chunk with overlap<br/>source + page]
-        C --> I[(index.json<br/>+ embeddings.npz)]
-    end
-
-    subgraph Ask["bharat-rag ask / POST /ask"]
-        Q[Question] --> QA[Detect language<br/>hi / en / hinglish]
-        QA --> X[Glossary expansion<br/>kisan → किसान, farmer]
-        X --> B[BM25<br/>mixed-script tokenizer]
-        Q --> E[Dense encoder<br/>optional]
-        B --> F[Reciprocal Rank Fusion]
-        E --> F
-        F --> P[Grounded prompt<br/>excerpts + rules]
-        P --> M[Claude<br/>LLMProvider interface]
-        M --> A[Answer + checked citations]
-        F -. retrieve-only .-> R[Top chunks]
-    end
-
-    I --> B
-    I --> E
-```
-
-| Module | Responsibility |
-|---|---|
-| `text.py` | NFC normalisation, sentence splitting, script detection, PDF line unwrapping |
-| `tokenize.py` | Mixed-script BM25 tokenizer, stopwords, light stemming |
-| `query.py` | Language detection, Hinglish / bilingual glossary expansion |
-| `documents.py` | Loaders and chunking |
-| `retrieval.py` | BM25, dense retriever, RRF, hybrid search |
-| `index.py` | On-disk index (`index.json`, optional `embeddings.npz`) |
-| `prompt.py` | Grounded prompt, citation parsing |
-| `llm.py` | `LLMProvider` protocol and the Anthropic implementation |
-| `pipeline.py` | Retrieve, prompt, answer, validate citations |
-| `cli.py`, `api.py`, `evaluate.py` | Interfaces and the eval harness |
-
 ## Quickstart
 
 ```bash
@@ -103,7 +73,14 @@ bharat-rag ask "पीएम-किसान में एक किस्त �
 
 Without an API key, `ask` falls back to `--retrieve-only` and prints the top chunks.
 
-The package is not on PyPI; install it from a clone as above.
+The package is not on PyPI. To use the CLI or library on your own documents
+without a clone, install from GitHub (the sample docs and eval set are not
+included in that install):
+
+```bash
+pip install "git+https://github.com/mayank-urnextdoor/bharat-rag"
+pip install "bharat-rag[api] @ git+https://github.com/mayank-urnextdoor/bharat-rag"
+```
 
 ### Indexing your own documents
 
@@ -123,7 +100,7 @@ bharat-rag ingest ./my_docs                    # folder (searched recursively) o
   separate indexes with `--index-dir`. Citations use the file path relative to the
   ingested folder, e.g. `[circulars/notice.pdf:2]`.
 
-Other options:
+## CLI reference
 
 ```bash
 bharat-rag ingest ./my_pdfs --index-dir ./idx --chunk-chars 900 --overlap 1 --dense
@@ -132,7 +109,21 @@ bharat-rag eval evals/qa.jsonl
 bharat-rag serve --port 8000                   # POST /ask, GET /health
 ```
 
+| Command | Options (default) |
+|---|---|
+| `ingest DOCS` | `--index-dir` (`.bharat_rag`), `--chunk-chars` (700), `--overlap` sentences (1), `--dense`, `--dense-model` |
+| `ask QUESTION` | `--index-dir`, `-k`/`--top-k` (5), `--retrieve-only`, `--model` (`claude-sonnet-5-5`), `--no-dense`, `--json` |
+| `eval QA_FILE` | `--index-dir`, `--no-dense`, `--json` |
+| `serve` | `--index-dir`, `--host` (`127.0.0.1`), `--port` (8000); needs the `api` extra |
+
+Global flags: `--version`, `-v`/`--verbose` (debug logging).
+
+## HTTP API
+
 ```bash
+bharat-rag serve --port 8000                   # terminal 1 (needs the api extra)
+
+# terminal 2
 curl -s -X POST localhost:8000/ask -H "Content-Type: application/json" \
   -d '{"question": "Ration card banwane mein kitne din lagte hain?", "k": 3}'
 ```
@@ -140,12 +131,19 @@ curl -s -X POST localhost:8000/ask -H "Content-Type: application/json" \
 `/ask` accepts `{"question", "k", "retrieve_only"}` (`question` up to 2000
 characters, `k` from 1 to 20) and returns the answer, the detected language,
 validated citations and the retrieved chunks. Without an LLM configured it returns
-`503` unless `retrieve_only` is `true`. Interactive API docs are at
+`503` unless `retrieve_only` is `true`, so add `"retrieve_only": true` to the
+example above if you have no API key. Interactive API docs are at
 `http://localhost:8000/docs`.
+
+> [!WARNING]
+> The server has no authentication or rate limiting. It binds to `127.0.0.1` by
+> default; don't expose it to a network without putting your own auth in front,
+> since every `/ask` call can spend your Anthropic credits.
 
 On Windows PowerShell 5.1, `curl` is an alias for `Invoke-WebRequest` and the quoting
 above breaks. Use `Invoke-RestMethod`, and send the body as UTF-8 bytes, or Hindi
-text arrives as `???`:
+text arrives as `???`. Responses declare `charset=utf-8`, so Hindi in the reply
+displays correctly:
 
 ```powershell
 $body = @{ question = "राशन कार्ड का शुल्क कितना है?"; k = 3; retrieve_only = $true } | ConvertTo-Json
@@ -200,7 +198,8 @@ $ bharat-rag ask "नए राशन कार्ड के लिए कित
 The right *document* is found, but the chunk that actually answers the fee
 question (Q4) is not in the top 2. See the limitations.
 
-Hinglish question against the sample PDF, through the API:
+Hinglish question against the sample PDF, through the API (server started with
+`bharat-rag serve --port 8765`):
 
 ```text
 $ curl -s -X POST localhost:8765/ask -H "Content-Type: application/json" \
@@ -227,6 +226,47 @@ $ curl -s -X POST localhost:8765/ask -H "Content-Type: application/json" \
 With a key set, the prompt (see `src/bharat_rag/prompt.py`) asks Claude to answer
 in the question's language and to cite every fact as `[source:page]`; the CLI then
 lists the sources and warns if the answer cites anything that was not retrieved.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Ingest["bharat-rag ingest"]
+        D[PDF / TXT / MD] --> L[Load + NFC normalise<br/>PDF line unwrap]
+        L --> S[Sentence split<br/>। ॥ ? ! .]
+        S --> C[Chunk with overlap<br/>source + page]
+        C --> I[(index.json<br/>+ embeddings.npz)]
+    end
+
+    subgraph Ask["bharat-rag ask / POST /ask"]
+        Q[Question] --> QA[Detect language<br/>hi / en / hinglish]
+        QA --> X[Glossary expansion<br/>kisan → किसान, farmer]
+        X --> B[BM25<br/>mixed-script tokenizer]
+        Q --> E[Dense encoder<br/>optional]
+        B --> F[Reciprocal Rank Fusion]
+        E --> F
+        F --> P[Grounded prompt<br/>excerpts + rules]
+        P --> M[Claude<br/>LLMProvider interface]
+        M --> A[Answer + checked citations]
+        F -. retrieve-only .-> R[Top chunks]
+    end
+
+    I --> B
+    I --> E
+```
+
+| Module | Responsibility |
+|---|---|
+| `text.py` | NFC normalisation, sentence splitting, script detection, PDF line unwrapping |
+| `tokenize.py` | Mixed-script BM25 tokenizer, stopwords, light stemming |
+| `query.py` | Language detection, Hinglish / bilingual glossary expansion |
+| `documents.py` | Loaders and chunking |
+| `retrieval.py` | BM25, dense retriever, RRF, hybrid search |
+| `index.py` | On-disk index (`index.json`, optional `embeddings.npz`) |
+| `prompt.py` | Grounded prompt, citation parsing |
+| `llm.py` | `LLMProvider` protocol and the Anthropic implementation |
+| `pipeline.py` | Retrieve, prompt, answer, validate citations |
+| `cli.py`, `api.py`, `evaluate.py` | Interfaces and the eval harness |
 
 ## Evaluation
 

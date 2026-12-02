@@ -165,6 +165,20 @@ def test_api_ask_retrieve_only_and_503_without_llm(index_dir: Path):
     assert client.post("/ask", json={"question": ""}).status_code == 422
 
 
+def test_api_declares_utf8_charset(index_dir: Path):
+    # Windows PowerShell 5.1 decodes JSON without a charset as Latin-1.
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from bharat_rag.api import create_app
+
+    client = TestClient(create_app(index_dir, llm_factory=lambda: None))
+    r = client.post("/ask", json={"question": "राशन कार्ड", "retrieve_only": True, "k": 1})
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/json; charset=utf-8"
+    assert r.content.decode("utf-8").count("राशन कार्ड") >= 1
+
+
 def test_api_ask_with_mocked_llm(index_dir: Path):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
