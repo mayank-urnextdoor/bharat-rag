@@ -22,7 +22,7 @@ text and whitespace tokenization; this project takes Devanagari seriously.
 > of real schemes (with links to the official portals), the rest are fictional.
 > Do not rely on this tool, or on its sample data, for official information.
 
-**Status:** alpha (0.1.0). There is no tagged release and no PyPI package yet;
+**Status:** alpha (0.1.0). There is first release [v0.1.0](https://github.com/mayank-urnextdoor/bharat-rag/releases/tag/v0.1.0), not on PyPI yet;
 install from a clone or from GitHub (see [Quickstart](#quickstart)). Retrieval
 works fully offline; generated answers need an Anthropic API key.
 
